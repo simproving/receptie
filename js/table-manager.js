@@ -280,6 +280,9 @@ const TableManager = {
         const isArgint = document.getElementById('argintSupplier').checked;
         const isCosmetic = document.getElementById('cosmeticSupplier').checked;
         const isTable = document.getElementById('tableSupplier').checked;
+        const isAur = document.getElementById('aurSupplier').checked;
+
+        const TVA = 1.21
         
         if (isAvon) {
             // Set the values for Avon
@@ -289,7 +292,7 @@ const TableManager = {
             newRow.querySelector('td:nth-child(11) input').value = pretTotal;
         } else if (isOutlet) {
             // Calculate prices for Outlet
-            pretUnitar = parseInt(pretUnitar) * 1.21 * 2;
+            pretUnitar = parseInt(pretUnitar) * TVA * 2;
             pretUnitar = pretUnitar.toFixed(2);
 
             //round pretUnitar to the nearest number divisible by 5
@@ -304,7 +307,7 @@ const TableManager = {
             newRow.querySelector('td:nth-child(10) input').value = pretUnitar;
             newRow.querySelector('td:nth-child(11) input').value = pretTotal;
         } else if (isArgint) {
-            pretUnitar = parseFloat(pretUnitar) * 1.21 * 2;
+            pretUnitar = parseFloat(pretUnitar) * TVA * 2;
             pretUnitar = Math.ceil(pretUnitar / 5) * 5; // Round up to nearest 5
             pretUnitar = pretUnitar.toFixed(2);
 
@@ -324,6 +327,16 @@ const TableManager = {
             // Set the values for Table format - only name and quantity, leave prices empty for manual input
             newRow.querySelector('td:nth-child(2) input, td:nth-child(2) textarea').value = nume;
             newRow.querySelector('td:nth-child(5) input').value = bucati;
+        } else if (isAur) {
+
+            pretUnitar = (Math.round(parseFloat(pretUnitar) * 2 * TVA)).toFixed(2)
+            pretTotal = (pretUnitar * bucati).toFixed(2)
+
+            // Set the values for Aur - name, quantity, unit price and total
+            newRow.querySelector('td:nth-child(2) input, td:nth-child(2) textarea').value = nume;
+            newRow.querySelector('td:nth-child(5) input').value = bucati;
+            newRow.querySelector('td:nth-child(10) input').value = pretUnitar;
+            newRow.querySelector('td:nth-child(11) input').value = pretTotal;
         }
         
         // Insert before the empty row

@@ -40,6 +40,7 @@ const InvoiceParsers = {
                 const isArgint = document.getElementById('argintSupplier').checked;
                 const isCosmetic = document.getElementById('cosmeticSupplier').checked;
                 const isTable = document.getElementById('tableSupplier').checked;
+                const isAur = document.getElementById('aurSupplier').checked;
                 
                 let supplierName = '';
                 if (isAvon) {
@@ -59,6 +60,9 @@ const InvoiceParsers = {
                 } else if (isTable) {
                     supplierName = 'Table';
                     this.parseTableInvoice(lines.filter(line => line.trim() !== ''));
+                } else if (isAur) {
+                    supplierName = '';
+                    this.parseAurInvoice(lines.filter(line => line.trim() !== ''));
                 }
                 
                 // Renumber rows and recalculate totals
@@ -746,6 +750,129 @@ const InvoiceParsers = {
         });
         
         console.log(`Found ${productCount} products in Table format`);
+    },
+
+    parseAurInvoice: function(lines) {
+        console.log(`Processing Aur invoice with ${lines.length} lines`);
+        
+        let invoiceNumber = '';
+        let invoiceDate = '';
+        let productCount = 0;
+        const products = [];
+        
+        // Filter out header and footer lines before processing
+        const filteredLines = lines.filter(line => {
+            const trimmed = line.trim();
+            // Skip empty lines
+            if (!trimmed) return false;
+            // Skip page markers
+            if (trimmed.startsWith('Pagina') && trimmed.includes('din')) return false;
+            // Skip invoice header lines
+            if (trimmed.startsWith('Factura KA')) return false;
+            if (trimmed.startsWith('Data emiterii:')) return false;
+            if (trimmed.startsWith('Furnizor:')) return false;
+            if (trimmed.startsWith('KA')) return false;
+            if (trimmed.startsWith('Reg. com.:')) return false;
+            if (trimmed.startsWith('CIF:')) return false;
+            if (trimmed.startsWith('Adresa:')) return false;
+            if (trimmed.startsWith('Apart')) return false;
+            // Skip table header lines
+            if (trimmed.includes('Nr. Denumire produs/serviciu')) return false;
+            if (trimmed.includes('(RON fara TVA)')) return false;
+            if (trimmed === '(RON)') return false;
+            if (trimmed === 'Valoare') return false;
+            if (trimmed === 'TVA') return false;
+            if (trimmed.startsWith('picking_status:')) return false;
+            if (trimmed.startsWith('backorder:')) return false;
+            // Skip footer lines
+            if (trimmed.includes('Subtotal')) return false;
+            if (trimmed.includes('Total plata')) return false;
+            if (trimmed.includes('Numerar la livrare')) return false;
+            if (trimmed.includes('Intocmit de:')) return false;
+            if (trimmed.includes('Date privind expeditia:')) return false;
+            if (trimmed.includes('Semnatura de primire:')) return false;
+            if (trimmed.includes('CNP:')) return false;
+            if (trimmed.includes('Numele delegatului:')) return false;
+            return true;
+        });
+        
+        // Extract invoice number and date from the original lines (before filtering)
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            
+            // Look for invoice number in "Factura KA 49470" format
+            const invoiceMatch = line.match(/Factura KA\s+(\d+)/);
+            if (invoiceMatch && !invoiceNumber) {
+                invoiceNumber = invoiceMatch[1];
+                console.log(`Found invoice number: ${invoiceNumber}`);
+            }
+            
+            // Look for date in "Data emiterii: 17.07.2026" format
+            const dateMatch = line.match(/Data emiterii:\s+(\d{1,2}\.\d{1,2}\.\d{4})/);
+            if (dateMatch && !invoiceDate) {
+                invoiceDate = dateMatch[1];
+                console.log(`Found invoice date: ${invoiceDate}`);
+            }
+        }
+        
+        // Update invoice fields if found
+        if (invoiceNumber) {
+            document.querySelector('.document-info tr:last-child td:nth-child(2) input').value = invoiceNumber;
+        }
+        if (invoiceDate) {
+            document.querySelector('.document-info tr:last-child td:nth-child(3) input').value = invoiceDate;
+        }
+        
+        document.querySelector('.document-info tr:last-child td:nth-child(4) input').value = '';
+        
+        // Join filtered lines into one string to handle multi-line product descriptions
+        const fullText = filteredLines.join(' ');
+        
+        // Pattern to match Aur invoice format:
+        // Number Denomination UM Quantity UnitPrice Value VAT
+        const productPattern = /\d+\s+(.*?)\s+Buc\s+(\d+)\s+(\d+\.?\d*)\s+(\d+\.?\d*)\s+(\d+\.?\d*)/g;
+        
+        let match;
+        while ((match = productPattern.exec(fullText)) !== null) {
+            const [_, productName, quantity, unitPrice, totalValue, tva] = match;
+            
+            // Clean up product name (remove extra spaces)
+            let cleanName = productName.replace(/\s+/g, ' ').trim();
+            
+            // Remove any leading number (the item order number) followed by space
+            cleanName = cleanName.replace(/^\d+\s+/, '');
+            
+            // Additional validation: skip if the product name looks like it contains header information
+            // Check for common header keywords that shouldn't be in product names
+            if (cleanName.includes('Factura KA') || 
+                cleanName.includes('Data emiterii') ||
+                cleanName.includes('Furnizor') ||
+                cleanName.includes('KA') ||
+                cleanName.includes('Reg. com') ||
+                cleanName.includes('CIF:') ||
+                cleanName.includes('Adresa:') ||
+                cleanName.includes('Apart')) {
+                console.log(`Skipping invalid product: ${cleanName}`);
+                continue;
+            }
+            
+            products.push({
+                nume: cleanName,
+                bucati: quantity,
+                pretUnitar: unitPrice,
+                pretTotal: totalValue
+            });
+            
+            productCount++;
+            console.log(`Found Aur product: ${cleanName} - ${quantity} buc @ ${unitPrice} RON`);
+        }
+        
+        // Create rows for all products
+        products.forEach(product => {
+            TableManager.addProductRow(product.nume, product.bucati, product.pretUnitar, product.pretTotal);
+        });
+        
+        console.log(`Found ${productCount} products in Aur invoice`);
     }
 };
 

@@ -42,6 +42,8 @@ function initializeSupplierRadios() {
                 supplierField.value = '';
             } else if (this.value === 'Table') {
                 supplierField.value = '';
+            } else if (this.value === 'SPV') {
+                supplierField.value = ''
             }
             
             // Don't auto-save immediately after supplier change since table is cleared

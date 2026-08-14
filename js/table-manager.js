@@ -281,8 +281,9 @@ const TableManager = {
         const isCosmetic = document.getElementById('cosmeticSupplier').checked;
         const isTable = document.getElementById('tableSupplier').checked;
         const isAur = document.getElementById('aurSupplier').checked;
+        const isSpv = document.getElementById('spvSupplier').checked;
 
-        const TVA = 1.21
+        const TVA = 1.21;
         
         if (isAvon) {
             // Set the values for Avon
@@ -328,11 +329,24 @@ const TableManager = {
             newRow.querySelector('td:nth-child(2) input, td:nth-child(2) textarea').value = nume;
             newRow.querySelector('td:nth-child(5) input').value = bucati;
         } else if (isAur) {
-
-            pretUnitar = (Math.round(parseFloat(pretUnitar) * 2 * TVA)).toFixed(2)
-            pretTotal = (pretUnitar * bucati).toFixed(2)
+            pretUnitar = (Math.round(parseFloat(pretUnitar) * 2 * TVA)).toFixed(2);
+            pretTotal = (pretUnitar * bucati).toFixed(2);
 
             // Set the values for Aur - name, quantity, unit price and total
+            newRow.querySelector('td:nth-child(2) input, td:nth-child(2) textarea').value = nume;
+            newRow.querySelector('td:nth-child(5) input').value = bucati;
+            newRow.querySelector('td:nth-child(10) input').value = pretUnitar;
+            newRow.querySelector('td:nth-child(11) input').value = pretTotal;
+        } else if (isSpv) {
+            // SPV invoices use the same markup logic as Aur: cost × 2 × TVA, rounded to nearest integer
+            // Skip calculation for discount rows (negative quantities)
+            const qty = parseFloat(bucati) || 0;
+            if (qty > 0) {
+                pretUnitar = (Math.round(parseFloat(pretUnitar) * 2 * TVA)).toFixed(2);
+                pretTotal = (parseFloat(pretUnitar) * qty).toFixed(2);
+            }
+            // For discount rows keep the original values from the invoice (already negative)
+
             newRow.querySelector('td:nth-child(2) input, td:nth-child(2) textarea').value = nume;
             newRow.querySelector('td:nth-child(5) input').value = bucati;
             newRow.querySelector('td:nth-child(10) input').value = pretUnitar;

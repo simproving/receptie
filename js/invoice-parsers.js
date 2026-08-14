@@ -41,6 +41,7 @@ const InvoiceParsers = {
                 const isCosmetic = document.getElementById('cosmeticSupplier').checked;
                 const isTable = document.getElementById('tableSupplier').checked;
                 const isAur = document.getElementById('aurSupplier').checked;
+                const isSpv = document.getElementById('spvSupplier').checked;
                 
                 let supplierName = '';
                 if (isAvon) {
@@ -63,6 +64,9 @@ const InvoiceParsers = {
                 } else if (isAur) {
                     supplierName = '';
                     this.parseAurInvoice(lines.filter(line => line.trim() !== ''));
+                } else if (isSpv) {
+                    supplierName = 'SPV';
+                    this.parseSpvInvoice(lines);
                 }
                 
                 // Renumber rows and recalculate totals
@@ -750,6 +754,115 @@ const InvoiceParsers = {
         });
         
         console.log(`Found ${productCount} products in Table format`);
+    },
+
+    parseSpvInvoice: function(lines) {
+        console.log(`Processing SPV invoice with ${lines.length} lines`);
+
+        let invoiceNumber = '';
+        let invoiceDate = '';
+        let productCount = 0;
+        const products = [];
+
+        // Extract invoice number and date from the header lines
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+
+            // "Factura KA51369" — number directly attached to KA (no space)
+            const invoiceMatch = line.match(/^Factura KA(\d+)/i);
+            if (invoiceMatch && !invoiceNumber) {
+                invoiceNumber = invoiceMatch[1];
+                console.log(`Found invoice number: ${invoiceNumber}`);
+            }
+
+            // "Data emiterii: 05.08.2026"
+            const dateMatch = line.match(/Data emiterii:\s*(\d{1,2}\.\d{1,2}\.\d{4})/i);
+            if (dateMatch && !invoiceDate) {
+                invoiceDate = dateMatch[1];
+                console.log(`Found invoice date: ${invoiceDate}`);
+            }
+        }
+
+        // Update invoice fields
+        if (invoiceNumber) {
+            document.querySelector('.document-info tr:last-child td:nth-child(2) input').value = invoiceNumber;
+        }
+        if (invoiceDate) {
+            document.querySelector('.document-info tr:last-child td:nth-child(3) input').value = invoiceDate;
+        }
+
+        // Skip header/footer noise and join remaining content into a single string
+        // so multi-line product names are collapsed properly
+        const skipPatterns = [
+            /^Factura KA/i,
+            /^Data emiterii:/i,
+            /^Termen plata:/i,
+            /^Cota TVA/i,
+            /^Furnizor:/i,
+            /^KAI/i,
+            /^Reg\. com\./i,
+            /^CIF:/i,
+            /^Adresa:/i,
+            /^Apart/i,
+            /^Email:/i,
+            /^Nr\. Denumire/i,
+            /^Pret unitar/i,
+            /^\(RON/i,
+            /^Valoare/i,
+            /^TVA/i,
+            /^Pagina \d+ din \d+/i,
+            /^Subtotal/i,
+            /^Total plata/i,
+        ];
+
+        const contentLines = lines.filter(line => {
+            const trimmed = line.trim();
+            if (!trimmed) return false;
+            return !skipPatterns.some(pattern => pattern.test(trimmed));
+        });
+
+        // Join into one string; products span multiple lines
+        const fullText = contentLines.join(' ');
+
+        // Pattern: row-number  product-name  buc  qty  unitPrice  value  tva
+        // qty and unitPrice can be negative (e.g. discount rows)
+        // unitPrice may have 4 decimal places (e.g. 27.2700)
+        const productPattern = /\d+\s+(.*?)\s+buc\s+(-?\d+)\s+(-?\d+[\.,]\d+)\s+(-?\d+[\.,]\d+)\s+(-?\d+[\.,]\d+)/g;
+
+        let match;
+        while ((match = productPattern.exec(fullText)) !== null) {
+            const [, rawName, quantity, unitPrice, totalValue] = match;
+
+            // Clean up the product name: collapse whitespace, strip leading row number if any
+            let cleanName = rawName.replace(/\s+/g, ' ').trim();
+            cleanName = cleanName.replace(/^\d+\s+/, '');
+
+            // Remove "Marime Inel: mar. X" descriptors that leaked into the name
+            cleanName = cleanName.replace(/Marime Inel:.*$/i, '').trim();
+            // Strip trailing punctuation left after cleanup
+            cleanName = cleanName.replace(/[-\s]+$/, '').trim();
+
+            // Normalise decimal separator to dot
+            const normUnitPrice = unitPrice.replace(',', '.');
+            const normTotal = totalValue.replace(',', '.');
+
+            products.push({
+                nume: cleanName,
+                bucati: quantity,
+                pretUnitar: normUnitPrice,
+                pretTotal: normTotal
+            });
+
+            productCount++;
+            console.log(`Found SPV product: ${cleanName} — ${quantity} buc @ ${normUnitPrice} RON`);
+        }
+
+        // Create table rows
+        products.forEach(product => {
+            TableManager.addProductRow(product.nume, product.bucati, product.pretUnitar, product.pretTotal);
+        });
+
+        console.log(`Found ${productCount} products in SPV invoice`);
     },
 
     parseAurInvoice: function(lines) {

@@ -1,3 +1,15 @@
+// Avon "Cod. art." is plain numeric (598225, 2346841); older invoices used the 5982-25 format
+const AVON_COD_PATTERN = String.raw`(\d{4}-\d{1,2}|\d{5,7})`;
+// Nr. crt. | Cod. art. | Cant. | Denumirea produselor | Pret unitar (cu TVA) | Valoare (cu TVA)
+// The trailing columns (Reducere, Valoare fara TVA, TVA) are not imported
+const AVON_PRODUS_PATTERN = new RegExp(
+    `^\\s*(\\d{1,3})\\s+${AVON_COD_PATTERN}\\s+(-?\\d{1,3})\\s+(.+?)\\s+(-?\\d{1,3}\\.\\d{1,2})\\s+(-?\\d{1,5}\\.\\d{1,2})`
+);
+// Same row without the price columns (extra products appended to the invoice)
+const AVON_PRODUS_FARA_PRET_PATTERN = new RegExp(
+    `^\\s*(\\d{1,3})\\s+${AVON_COD_PATTERN}\\s+(-?\\d{1,3})\\s+(.+)`
+);
+
 // Invoice parsing functionality for different suppliers
 const InvoiceParsers = {
     
@@ -109,35 +121,33 @@ const InvoiceParsers = {
     parseAvonInvoice: function(lines) {
         console.log(`Processing Avon invoice with ${lines.length} lines`);
         
-        // Avon is always duplicated, so we only process the first half
-        let truncatedLines = lines.slice(0, Math.ceil(lines.length / 2));
-        
-        // Define regex patterns
-        // Allow negative quantity for Avon
-        const produsPattern = /(\d{1,3})\s(\d{4}-\d)\s(-?\d{1,3})\s(.*?)\s(-?\d{1,3}\.\d{1,2})\s(-?\d{1,5}\.\d{1,2})/;
         const separatorPattern = /^-+\s+-+\s+-+\s+-+/;
-        const productCodePattern = /(\d{4}-\d)/; // Pattern to detect product code
         
-        // Extract invoice number and date from specific lines
+        // Extract invoice number and date - both repeat in the header of every page
         let invoiceNumber = '';
         let invoiceDate = '';
         
-        // Get invoice number from line 16 (index 15)
-        if (truncatedLines.length > 15) {
-            const line16 = truncatedLines[15];
-            const numbers = line16.match(/\d+/g);
-            if (numbers && numbers.length > 0) {
-                invoiceNumber = numbers[numbers.length - 1];
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            
+            // "Nr. facturii 63520274"
+            const facturiiMatch = line.match(/Nr\. facturii\s+(\d+)/i);
+            if (facturiiMatch && !invoiceNumber) {
+                invoiceNumber = facturiiMatch[1];
                 console.log(`Found invoice number: ${invoiceNumber}`);
             }
-        }
-        
-        // Get date from line 17 (index 16)
-        if (truncatedLines.length > 16) {
-            const line17 = truncatedLines[16];
-            const numbers = line17.match(/\d+/g);
-            if (numbers && numbers.length > 0) {
-                invoiceDate = numbers[numbers.length - 1];
+            
+            // "FACTURA SERIA REP2026 nr.63520274"
+            const serieMatch = line.match(/FACTURA\s+SERIA\s+\S+\s+nr\.(\d+)/i);
+            if (serieMatch && !invoiceNumber) {
+                invoiceNumber = serieMatch[1];
+                console.log(`Found invoice number from serie: ${invoiceNumber}`);
+            }
+            
+            // "Data (ziua, luna, anul) 05102026"
+            const dataMatch = line.match(/Data\s*\(ziua\w*,\s*luna,\s*anul\)\s*(\d+)/i);
+            if (dataMatch && !invoiceDate) {
+                invoiceDate = dataMatch[1];
                 console.log(`Found invoice date: ${invoiceDate}`);
             }
         }
@@ -156,17 +166,27 @@ const InvoiceParsers = {
         // Array to store all products before processing
         const products = [];
         
-        // Track which sections we've processed to avoid duplicates
-        let processedSeparatorSection = false;
-        let processedSemnaturile = false;
+        // The invoice is printed twice ("Exemplarul albastru" and "Exemplarul rosu").
+        // The second copy restarts the "Nr. crt." sequence, so that is where we stop.
+        let firstCopyEnd = lines.length;
+        let lastNrCrt = 0;
         
         // First pass: collect all main products (with full price info)
-        for (let i = 0; i < truncatedLines.length; i++) {
-            const line = truncatedLines[i];
-            const match = line.match(produsPattern);
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            const match = line.match(AVON_PRODUS_PATTERN);
             
             if (match) {
-                const [_, nrCrt, cod, bucati, nume, pretUnitar, pretTotal] = match;
+                const [nrCrtRaw, nrCrt, cod, bucati, nume, pretUnitar, pretTotal] = match;
+                
+                if (parseInt(nrCrtRaw, 10) <= lastNrCrt) {
+                    console.log(`Copy of the invoice restarted at line ${i + 1} (Nr. crt. ${nrCrt}), ignoring the rest`);
+                    firstCopyEnd = i;
+                    break;
+                }
+                
+                lastNrCrt = parseInt(nrCrtRaw, 10);
+                
                 products.push({
                     nume: cod.replace("-", "").trim() + " " + nume.trim(),
                     bucati: bucati,
@@ -177,9 +197,16 @@ const InvoiceParsers = {
             }
         }
         
+        // Only the first copy of the invoice is processed
+        const truncatedLines = lines.slice(0, firstCopyEnd);
+        
         // Second pass: look for additional quantity updates
         const allUpdateMessages = [];
         const processedProductLines = new Set(); // Track which lines we've already processed
+        
+        // Track which sections we've processed to avoid duplicates
+        let processedSeparatorSection = false;
+        let processedSemnaturile = false;
         
         for (let i = 0; i < truncatedLines.length; i++) {
             const line = truncatedLines[i];
@@ -209,9 +236,7 @@ const InvoiceParsers = {
                     
                     // Check if this line has a product code but no full product pattern (no prices)
                     // AND we haven't processed this line range before
-                    // Use a more specific pattern to detect products without prices
-                    const productWithoutPricePattern = /^(\d{1,3})\s+(\d{4}-\d)\s+(-?\d{1,3})\s+(.+)$/;
-                    const hasProductWithoutPrice = productWithoutPricePattern.test(checkLine) && !produsPattern.test(checkLine);
+                    const hasProductWithoutPrice = AVON_PRODUS_FARA_PRET_PATTERN.test(checkLine) && !AVON_PRODUS_PATTERN.test(checkLine);
                     
                     if (hasProductWithoutPrice && !processedProductLines.has(j)) {
                         hasProductsAfterSeparator = true;
@@ -263,9 +288,7 @@ const InvoiceParsers = {
                     
                     // Check if this line has a product code but no full product pattern (no prices)
                     // AND we haven't processed this line range before
-                    // Use a more specific pattern to detect products without prices
-                    const productWithoutPricePattern = /^(\d{1,3})\s+(\d{4}-\d)\s+(-?\d{1,3})\s+(.+)$/;
-                    const hasProductWithoutPrice = productWithoutPricePattern.test(checkLine) && !produsPattern.test(checkLine);
+                    const hasProductWithoutPrice = AVON_PRODUS_FARA_PRET_PATTERN.test(checkLine) && !AVON_PRODUS_PATTERN.test(checkLine);
                     
                     if (hasProductWithoutPrice && !processedProductLines.has(j)) {
                         hasProductsAfterSemnaturile = true;
@@ -350,8 +373,7 @@ const InvoiceParsers = {
                                         lines[i + 1].includes('Produsul nu este disponibil');
             
             // Try to match product without price pattern
-            const partialPattern = /^(\d{1,3})\s+(\d{4}-\d)\s+(-?\d{1,3})\s+(.+)/;
-            const partialMatch = currentLine.match(partialPattern);
+            const partialMatch = currentLine.match(AVON_PRODUS_FARA_PRET_PATTERN);
             
             if (partialMatch) {
                 const [_, nrCrt, cod, bucati, nume] = partialMatch;

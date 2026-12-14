@@ -282,6 +282,7 @@ const TableManager = {
         const isTable = document.getElementById('tableSupplier').checked;
         const isAur = document.getElementById('aurSupplier').checked;
         const isSpv = document.getElementById('spvSupplier').checked;
+        const isPalet = document.getElementById('paletSupplier').checked;
 
         const TVA = 1.21;
         
@@ -346,6 +347,18 @@ const TableManager = {
                 pretTotal = (parseFloat(pretUnitar) * qty).toFixed(2);
             }
             // For discount rows keep the original values from the invoice (already negative)
+
+            newRow.querySelector('td:nth-child(2) input, td:nth-child(2) textarea').value = nume;
+            newRow.querySelector('td:nth-child(5) input').value = bucati;
+            newRow.querySelector('td:nth-child(10) input').value = pretUnitar;
+            newRow.querySelector('td:nth-child(11) input').value = pretTotal;
+        } else if (isPalet) {
+            // Palet invoices use the same markup logic as Aur/SPV: net cost × 2 × TVA, rounded to nearest integer
+            const qty = parseFloat(bucati) || 0;
+            if (qty > 0) {
+                pretUnitar = (Math.round(parseFloat(pretUnitar) * 2 * TVA)).toFixed(2);
+                pretTotal = (parseFloat(pretUnitar) * qty).toFixed(2);
+            }
 
             newRow.querySelector('td:nth-child(2) input, td:nth-child(2) textarea').value = nume;
             newRow.querySelector('td:nth-child(5) input').value = bucati;

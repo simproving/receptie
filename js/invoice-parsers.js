@@ -54,6 +54,7 @@ const InvoiceParsers = {
                 const isTable = document.getElementById('tableSupplier').checked;
                 const isAur = document.getElementById('aurSupplier').checked;
                 const isSpv = document.getElementById('spvSupplier').checked;
+                const isPalet = document.getElementById('paletSupplier').checked;
                 
                 let supplierName = '';
                 if (isAvon) {
@@ -79,6 +80,9 @@ const InvoiceParsers = {
                 } else if (isSpv) {
                     supplierName = 'SPV';
                     this.parseSpvInvoice(lines);
+                } else if (isPalet) {
+                    supplierName = 'Palet';
+                    this.parsePaletInvoice(lines.filter(line => line.trim() !== ''));
                 }
                 
                 // Renumber rows and recalculate totals
@@ -1008,6 +1012,134 @@ const InvoiceParsers = {
         });
         
         console.log(`Found ${productCount} products in Aur invoice`);
+    },
+
+    parsePaletInvoice: function(lines) {
+        console.log(`Processing Palet invoice with ${lines.length} lines`);
+
+        let invoiceNumber = '';
+        let invoiceDate = '';
+        let productCount = 0;
+        const products = [];
+
+        // Normalise line endings and whitespace
+        const cleanLines = lines.map(line => line.replace(/\r/g, '').trim());
+
+        // Extract invoice number and date from the header
+        // "Factura STK 4834" / "Data emiterii: 14.12.2026 TVA la incasare (21% - Normala)"
+        for (const line of cleanLines) {
+            if (!invoiceNumber) {
+                const invoiceMatch = line.match(/^Factura\s+(?:[A-Z]{1,5}\s+)?(\d+)\s*$/i);
+                if (invoiceMatch) {
+                    invoiceNumber = invoiceMatch[1];
+                    console.log(`Found invoice number: ${invoiceNumber}`);
+                }
+            }
+            if (!invoiceDate) {
+                const dateMatch = line.match(/Data emiterii:\s*(\d{1,2}\.\d{1,2}\.\d{4})/i);
+                if (dateMatch) {
+                    invoiceDate = dateMatch[1];
+                    console.log(`Found invoice date: ${invoiceDate}`);
+                }
+            }
+        }
+
+        // Update invoice fields if found
+        if (invoiceNumber) {
+            document.querySelector('.document-info tr:last-child td:nth-child(2) input').value = invoiceNumber;
+        }
+        if (invoiceDate) {
+            document.querySelector('.document-info tr:last-child td:nth-child(3) input').value = invoiceDate;
+        }
+
+        // Filter out header/footer noise; product rows keep their line structure,
+        // multi-line names accumulate in a buffer until the numeric tail is found.
+        const filteredLines = cleanLines.filter(line => {
+            if (!line) return false;
+            // Invoice header lines
+            if (/^Factura\s/i.test(line)) return false;
+            if (/^Data emiterii:/i.test(line)) return false;
+            if (/^Furnizor:/i.test(line)) return false;
+            if (/^CIF:/i.test(line)) return false;
+            if (/^Reg\. com/i.test(line)) return false;
+            if (/^Adresa:/i.test(line)) return false;
+            if (/^Cota TVA/i.test(line)) return false;
+            if (/^Termen plata/i.test(line)) return false;
+            if (/^Email:/i.test(line)) return false;
+            if (/^Tel/i.test(line)) return false;
+            if (/^Pagina \d+ din \d+/i.test(line)) return false;
+            // Column header fragments such as "(RON)", "TVA", "Valoare", "Cant."
+            if (/^\(RON\)$/i.test(line)) return false;
+            if (/^TVA$/i.test(line)) return false;
+            if (/^Valoare$/i.test(line)) return false;
+            if (/^Nr\.?$/i.test(line)) return false;
+            if (/^Denumire/i.test(line)) return false;
+            if (/^UM$/i.test(line)) return false;
+            if (/^Cant\.?/i.test(line)) return false;
+            if (/^Pret unitar/i.test(line)) return false;
+            // Footer totals
+            if (/^Subtotal/i.test(line)) return false;
+            if (/^Total/i.test(line)) return false;
+            return true;
+        });
+
+        // A product row can be a single line, or a name spread over several lines
+        // whose last line carries the UM and the numeric columns:
+        // UM | qty | unit price | value | TVA (unit price may use 4 decimals, e.g. 12.3967).
+        // The per-row TVA column is not imported.
+        const rowPattern = /^(\d{1,3})\s+(.+?)\s+(?:Buc|Per\.?)\s+(-?\d+)\s+(-?\d+(?:[.,]\d+)?)\s+(-?\d+(?:[.,]\d+)?)\s+(-?\d+(?:[.,]\d+)?)$/;
+        const tailPattern = /^(?:Buc|Per\.?)\s+(-?\d+)\s+(-?\d+(?:[.,]\d+)?)\s+(-?\d+(?:[.,]\d+)?)\s+(-?\d+(?:[.,]\d+)?)$/;
+
+        // Buffer of name lines for products whose name spans multiple lines
+        let nameBuffer = [];
+
+        const pushProduct = function(rawName, quantity, unitPrice, totalValue) {
+            let cleanName = rawName.replace(/\s+/g, ' ').trim();
+            // Strip the leading row number if it leaked into the name buffer
+            cleanName = cleanName.replace(/^\d{1,3}\s+/, '').trim();
+            const normUnitPrice = unitPrice.replace(',', '.');
+            const normTotal = totalValue.replace(',', '.');
+            products.push({
+                nume: cleanName,
+                bucati: quantity,
+                pretUnitar: normUnitPrice,
+                pretTotal: normTotal
+            });
+            productCount++;
+            console.log(`Found Palet product: ${cleanName} - ${quantity} buc @ ${normUnitPrice} RON`);
+        };
+
+        for (const line of filteredLines) {
+            const rowMatch = line.match(rowPattern);
+            if (rowMatch) {
+                // Complete product on a single line: "nr | name | UM | qty | price | value | TVA"
+                pushProduct(rowMatch[2], rowMatch[3], rowMatch[4], rowMatch[5]);
+                nameBuffer = [];
+                continue;
+            }
+
+            const tailMatch = line.match(tailPattern);
+            if (tailMatch) {
+                // Numeric tail of a multi-line product; the name is what we buffered so far
+                pushProduct(nameBuffer.join(' '), tailMatch[1], tailMatch[2], tailMatch[3]);
+                nameBuffer = [];
+                continue;
+            }
+
+            // Anything else is treated as a possible name line for the next product
+            nameBuffer.push(line);
+        }
+
+        if (nameBuffer.length > 0) {
+            console.log(`Unmatched trailing lines ignored: ${nameBuffer.join(' | ')}`);
+        }
+
+        // Create table rows
+        products.forEach(product => {
+            TableManager.addProductRow(product.nume, product.bucati, product.pretUnitar, product.pretTotal);
+        });
+
+        console.log(`Found ${productCount} products in Palet invoice`);
     }
 };
 

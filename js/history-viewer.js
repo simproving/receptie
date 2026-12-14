@@ -29,6 +29,10 @@ const HistoryViewer = {
                                         <option value="Outlet">Outlet</option>
                                         <option value="Argint">Argint</option>
                                         <option value="Cosmetic">Cosmetic</option>
+                                        <option value="Table">Table</option>
+                                        <option value="Aur">Aur</option>
+                                        <option value="SPV">SPV</option>
+                                        <option value="Palet">Palet</option>
                                     </select>
                                 </div>
                                 <div class="col-md-4">
